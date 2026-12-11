@@ -85,6 +85,8 @@ def main():
             print(f"FAIL   : {len(bad)} / {len(ref)} mismatches, first at {i}: gpu={got[i]:#06x} cpu={ref[i]:#06x}")
             sys.exit(1)
         print(f"PASS   : {len(ref)} values bit-exact over {nb} blocks")
+    finally:
+        qwen4_xnt._close_mmap(mv, mm, fp)
 
 
 if __name__ == "__main__":
