@@ -1,0 +1,8 @@
+{
+  "name": "xnt-gpu",
+  "owner": "bahira",
+  "visibility": "public",
+  "role": "Tesla T4 GPU verification notebooks & .xnt shard reconstruction benchmarks",
+  "test_cmd": "python -m compileall -q .",
+  "key_files": [".github/workflows/xnt_gpu_ci.yml"]
+}
