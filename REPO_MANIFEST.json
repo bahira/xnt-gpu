@@ -2,7 +2,10 @@
   "name": "xnt-gpu",
   "owner": "bahira",
   "visibility": "public",
-  "role": "Tesla T4 GPU verification notebooks & .xnt shard reconstruction benchmarks",
+  "role": "CUDA/Triton GPU kernels and Tesla T4 bit-exact verification for .safetensors.xnt compressed weights",
   "test_cmd": "python -m compileall -q .",
+  "public_urls": {
+    "github": "https://github.com/bahira/xnt-gpu"
+  },
   "key_files": [".github/workflows/xnt_gpu_ci.yml"]
 }
