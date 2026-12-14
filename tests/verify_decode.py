@@ -66,10 +66,20 @@ def main():
         modes = np.zeros(nb, dtype=np.uint8)
         payload_c = np.array(payload, dtype=np.uint8, copy=True)      # mmap slices can be unaligned
         off_c = np.array(offsets[:nb], dtype=np.uint64, copy=True)     # uint64 needs 8-byte alignment
+        # The kernel takes DEVICE pointers: the buffers must live in GPU memory.
+        # (Passing host pointers "worked" only as an illegal access reported late.)
+        import torch
+        payload_d = torch.from_numpy(payload_c).cuda()
+        off_d = torch.from_numpy(off_c).cuda()
+        gpu_d = torch.empty(nb * BLK, dtype=torch.uint16, device="cuda")
+        modes_d = torch.empty(nb, dtype=torch.uint8, device="cuda")
         t0 = time.perf_counter()
-        rc = lib.xnt_decode_blocks(payload_c.ctypes.data, off_c.ctypes.data,
-                                   gpu.ctypes.data, modes.ctypes.data, nb)
+        rc = lib.xnt_decode_blocks(payload_d.data_ptr(), off_d.data_ptr(),
+                                   gpu_d.data_ptr(), modes_d.data_ptr(), nb)
+        torch.cuda.synchronize()
         t_gpu = time.perf_counter() - t0
+        gpu = gpu_d.cpu().numpy()
+        modes = modes_d.cpu().numpy()
         assert rc == 0, f"kernel failed with {rc}"
 
         ref = cpu[:min(n, nb * BLK)]
