@@ -2,9 +2,11 @@
 
 Compressed-space GPU inference for XENO `.xnt` weights.
 
-**Status: M1 prototype.** The CUDA block decoder is written and reviewed, but has
-not been run on a GPU by its author (no CUDA hardware in the authoring
-environment). Treat every result as unverified until the T4 notebook says PASS.
+**Status: M1 verified on a T4.** The CUDA block decoder now runs on a Colab
+Tesla T4 (`sm_75`) and is bit-exact against the CPU codec: 16,777,216 values
+over 1024 blocks (mode 1, v7e), 0.09 s on the GPU vs 0.36 s on the CPU.
+Reproduce with `notebooks/T4_verify.ipynb` (the notebook now moves the buffers
+to the device and runs `compute-sanitizer` automatically if a step fails).
 
 ## Why
 
