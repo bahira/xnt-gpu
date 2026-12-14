@@ -75,6 +75,10 @@ extern "C" __global__ void xnt_decode_blocks_kernel(
     __shared__ uint8_t lut[16];
     __shared__ uint16_t freqs[16];
     __shared__ uint32_t cum[17];
+    // `sym[v] = tid` over [cum[s], cum[s]+freq) is memset-like: nvcc vectorizes it to
+    // 16-byte shared stores, and cum[s] is arbitrary -> misaligned shared address fault.
+    // volatile keeps it byte-wise.
+    volatile uint8_t *vsym = sym;
 
     if (mode == 2) {                              // raw block
         const uint8_t *raw = blk + 8;
@@ -114,7 +118,7 @@ extern "C" __global__ void xnt_decode_blocks_kernel(
         __syncthreads();
         if (tid < 16) {
             uint32_t c = cum[tid], f = freqs[tid];
-            for (uint32_t v = c; v < c + f; v++) sym[v] = (uint8_t)tid;
+            for (uint32_t v = c; v < c + f; v++) vsym[v] = (uint8_t)tid;
         }
         __syncthreads();
         if (tid == 0) {
@@ -141,7 +145,7 @@ extern "C" __global__ void xnt_decode_blocks_kernel(
         __syncthreads();
         if (tid < 16) {
             uint32_t c = cum[tid], f = freqs[tid];
-            for (uint32_t v = c; v < c + f; v++) sym[v] = (uint8_t)tid;
+            for (uint32_t v = c; v < c + f; v++) vsym[v] = (uint8_t)tid;
         }
         __syncthreads();
         if (tid < 4) {                           // one serial range decoder per stream
@@ -211,3 +215,4 @@ extern "C" int xnt_decode_blocks(const void *payload, const void *offsets,
     }
     return 0;
 }
+
