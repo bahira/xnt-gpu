@@ -85,23 +85,31 @@ extern "C" __global__ void xnt_decode_blocks_kernel(
 
     const uint8_t *hdr = blk + 8;
     const uint8_t *sm;
-    const V7Exc *ex;
-    uint32_t nexc;
+    uint32_t nexc, exc_off;
+
+    // The .xnt payload is a byte stream: hdr has NO alignment guarantee (block
+    // offsets are arbitrary). A 2/4-byte load through a packed struct at an odd
+    // address faults on CUDA ("misaligned address"). Parse from an aligned copy.
+    __shared__ uint32_t hbufw[18];                // 72 bytes, 4-byte aligned
+    uint8_t *hbuf = (uint8_t *)hbufw;
+    if (tid < 72) hbuf[tid] = hdr[tid];
+    __syncthreads();
+    const V7Hdr  *h0 = (const V7Hdr *)hbuf;
+    const V7EHdr *h1 = (const V7EHdr *)hbuf;
+    const V7E4Hdr *h3 = (const V7E4Hdr *)hbuf;
 
     if (mode == 0) {                             // v7: fixed 4-bit codes
-        const V7Hdr *h = (const V7Hdr *)hdr;
-        if (tid < 16) lut[tid] = h->lut16[tid];
+        if (tid < 16) lut[tid] = h0->lut16[tid];
         const uint8_t *src = hdr + sizeof(V7Hdr);
         for (int j = tid; j < XNT_BLK / 2; j += blockDim.x) nib[j] = src[j];
         sm = src + XNT_BLK / 2;
-        ex = (const V7Exc *)(hdr + h->exc_off);
-        nexc = h->n_exc;
+        exc_off = h0->exc_off;
+        nexc = h0->n_exc;
     } else if (mode == 1) {                       // v7e, one range coder
-        const V7EHdr *h = (const V7EHdr *)hdr;
-        if (tid < 16) { lut[tid] = h->lut16[tid]; freqs[tid] = h->freqs[tid]; }
+        if (tid < 16) { lut[tid] = h1->lut16[tid]; freqs[tid] = h1->freqs[tid]; }
         if (tid == 0) {
             cum[0] = 0;
-            for (int s = 0; s < 16; s++) cum[s + 1] = cum[s] + h->freqs[s];
+            for (int s = 0; s < 16; s++) cum[s + 1] = cum[s] + h1->freqs[s];
         }
         __syncthreads();
         if (tid < 16) {
@@ -111,7 +119,7 @@ extern "C" __global__ void xnt_decode_blocks_kernel(
         __syncthreads();
         if (tid == 0) {
             RangeDec rc;
-            rc_init(&rc, hdr + sizeof(V7EHdr), h->rc_bytes);
+            rc_init(&rc, hdr + sizeof(V7EHdr), h1->rc_bytes);
             for (uint32_t p = 0; p < XNT_BLK; p++) {
                 uint32_t v = rc_freq(&rc, 4096);
                 uint8_t s = sym[v < 4096 ? v : 4095];
@@ -121,15 +129,14 @@ extern "C" __global__ void xnt_decode_blocks_kernel(
             }
         }
         __syncthreads();
-        sm = (const uint8_t *)(hdr + sizeof(V7EHdr) + h->rc_bytes);
-        ex = (const V7Exc *)(hdr + h->exc_off);
-        nexc = h->n_exc;
+        sm = (const uint8_t *)(hdr + sizeof(V7EHdr) + h1->rc_bytes);
+        exc_off = h1->exc_off;
+        nexc = h1->n_exc;
     } else {                                     // mode 3: v7e, 4 range coders
-        const V7E4Hdr *h = (const V7E4Hdr *)hdr;
-        if (tid < 16) { lut[tid] = h->lut16[tid]; freqs[tid] = h->freqs[tid]; }
+        if (tid < 16) { lut[tid] = h3->lut16[tid]; freqs[tid] = h3->freqs[tid]; }
         if (tid == 0) {
             cum[0] = 0;
-            for (int s = 0; s < 16; s++) cum[s + 1] = cum[s] + h->freqs[s];
+            for (int s = 0; s < 16; s++) cum[s + 1] = cum[s] + h3->freqs[s];
         }
         __syncthreads();
         if (tid < 16) {
@@ -143,7 +150,7 @@ extern "C" __global__ void xnt_decode_blocks_kernel(
             for (int k = 0; k < 4; k++) {
                 if (k == tid) {
                     RangeDec rc;
-                    rc_init(&rc, p + off, h->rc_bytes[k]);
+                    rc_init(&rc, p + off, h3->rc_bytes[k]);
                     for (uint32_t i = 0; i < 4096; i++) {
                         uint32_t v = rc_freq(&rc, 4096);
                         uint8_t s = sym[v < 4096 ? v : 4095];
@@ -152,7 +159,7 @@ extern "C" __global__ void xnt_decode_blocks_kernel(
                     }
                     break;
                 }
-                off += h->rc_bytes[k];
+                off += h3->rc_bytes[k];
             }
         }
         __syncthreads();
@@ -161,9 +168,9 @@ extern "C" __global__ void xnt_decode_blocks_kernel(
             uint32_t p0 = 2 * j, p1 = p0 + 1;
             nib[j] = (uint8_t)(smy[p0 & 3][p0 >> 2] | (smy[p1 & 3][p1 >> 2] << 4));
         }
-        sm = (const uint8_t *)(hdr + (h->exc_off - XNT_BLK));
-        ex = (const V7Exc *)(hdr + h->exc_off);
-        nexc = h->n_exc;
+        sm = (const uint8_t *)(hdr + (h3->exc_off - XNT_BLK));
+        exc_off = h3->exc_off;
+        nexc = h3->n_exc;
     }
 
     __syncthreads();
@@ -175,10 +182,13 @@ extern "C" __global__ void xnt_decode_blocks_kernel(
         wo[e] = (uint16_t)(((s & 0x80) << 8) | ((uint16_t)ev << 7) | (s & 0x7F));
     }
     __syncthreads();
+    // Exceptions are 3-byte records at an unaligned address: read them byte-wise.
+    const uint8_t *exb = hdr + exc_off;
     for (uint32_t k = tid; k < nexc; k += blockDim.x) {
-        uint16_t id = ex[k].idx;
+        const uint8_t *p = exb + 3u * k;
+        uint16_t id = (uint16_t)(p[0] | (p[1] << 8));
         uint8_t s = sm[id];
-        wo[id] = (uint16_t)(((s & 0x80) << 8) | ((uint16_t)ex[k].exp_val << 7) | (s & 0x7F));
+        wo[id] = (uint16_t)(((s & 0x80) << 8) | ((uint16_t)p[2] << 7) | (s & 0x7F));
     }
 }
 
