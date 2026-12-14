@@ -64,8 +64,8 @@ def main():
         lib.xnt_decode_blocks.restype = ctypes.c_int
         gpu = np.zeros(nb * BLK, dtype=np.uint16)
         modes = np.zeros(nb, dtype=np.uint8)
-        payload_c = np.ascontiguousarray(payload)
-        off_c = np.ascontiguousarray(offsets[:nb])
+        payload_c = np.array(payload, dtype=np.uint8, copy=True)      # mmap slices can be unaligned
+        off_c = np.array(offsets[:nb], dtype=np.uint64, copy=True)     # uint64 needs 8-byte alignment
         t0 = time.perf_counter()
         rc = lib.xnt_decode_blocks(payload_c.ctypes.data, off_c.ctypes.data,
                                    gpu.ctypes.data, modes.ctypes.data, nb)
