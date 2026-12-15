@@ -69,9 +69,12 @@ extern "C" __global__ void xnt_decode_blocks_kernel(
     const uint8_t mode = blk[0];
     if (modes) modes[b] = mode;
 
-    __shared__ uint8_t smy[4][4096];
+    // Shared memory is the occupancy limiter (T4: 64 KB/SM, 28 KB/block -> 2 blocks).
+    // nib (8 KB) is only used by modes 0/1 and nibk (4 streams x 2048 packed nibbles,
+    // 8 KB) only by mode 3, so they share one buffer; sym (4 KB) is the inverse CDF.
+    // Total ~12 KB -> ~5 blocks/SM, i.e. 2.5x more serial decoders in flight.
+    __shared__ union { uint8_t nib[XNT_BLK / 2]; uint8_t nibk[4][4096 / 2]; } ub;
     __shared__ uint8_t sym[4096];
-    __shared__ uint8_t nib[XNT_BLK / 2];
     __shared__ uint8_t lut[16];
     __shared__ uint16_t freqs[16];
     __shared__ uint32_t cum[17];
@@ -105,7 +108,7 @@ extern "C" __global__ void xnt_decode_blocks_kernel(
     if (mode == 0) {                             // v7: fixed 4-bit codes
         if (tid < 16) lut[tid] = h0->lut16[tid];
         const uint8_t *src = hdr + sizeof(V7Hdr);
-        for (int j = tid; j < XNT_BLK / 2; j += blockDim.x) nib[j] = src[j];
+        for (int j = tid; j < XNT_BLK / 2; j += blockDim.x) ub.nib[j] = src[j];
         sm = src + XNT_BLK / 2;
         exc_off = h0->exc_off;
         nexc = h0->n_exc;
@@ -128,8 +131,8 @@ extern "C" __global__ void xnt_decode_blocks_kernel(
                 uint32_t v = rc_freq(&rc, 4096);
                 uint8_t s = sym[v < 4096 ? v : 4095];
                 rc_upd(&rc, cum[s], freqs[s]);
-                if (p & 1) nib[p >> 1] |= (uint8_t)(s << 4);
-                else       nib[p >> 1] = s;
+                if (p & 1) ub.nib[p >> 1] |= (uint8_t)(s << 4);
+                else       ub.nib[p >> 1] = s;
             }
         }
         __syncthreads();
@@ -159,7 +162,9 @@ extern "C" __global__ void xnt_decode_blocks_kernel(
                         uint32_t v = rc_freq(&rc, 4096);
                         uint8_t s = sym[v < 4096 ? v : 4095];
                         rc_upd(&rc, cum[s], freqs[s]);
-                        smy[tid][i] = s;
+                        // stream k owns positions p % 4 == k; pack them two per byte
+                        if (i & 1) ub.nibk[tid][i >> 1] |= (uint8_t)(s << 4);
+                        else       ub.nibk[tid][i >> 1] = s;
                     }
                     break;
                 }
@@ -167,11 +172,6 @@ extern "C" __global__ void xnt_decode_blocks_kernel(
             }
         }
         __syncthreads();
-        // stream k holds nibble positions p with p % 4 == k, in order.
-        for (int j = tid; j < XNT_BLK / 2; j += blockDim.x) {
-            uint32_t p0 = 2 * j, p1 = p0 + 1;
-            nib[j] = (uint8_t)(smy[p0 & 3][p0 >> 2] | (smy[p1 & 3][p1 >> 2] << 4));
-        }
         sm = (const uint8_t *)(hdr + (h3->exc_off - XNT_BLK));
         exc_off = h3->exc_off;
         nexc = h3->n_exc;
@@ -179,8 +179,14 @@ extern "C" __global__ void xnt_decode_blocks_kernel(
 
     __syncthreads();
     for (int e = tid; e < XNT_BLK; e += blockDim.x) {
-        uint8_t nb = nib[(e >> 5) * 16 + (e & 15)];
-        uint8_t c = ((e & 31) < 16) ? (nb & 15) : (nb >> 4);
+        uint8_t c;
+        if (mode == 3) {                       // nibble p is in stream p%4, index p/4
+            uint32_t p = (uint32_t)e, i = p >> 2;
+            c = (uint8_t)((ub.nibk[p & 3][i >> 1] >> (4 * (i & 1))) & 0xF);
+        } else {
+            uint8_t nb = ub.nib[(e >> 5) * 16 + (e & 15)];
+            c = ((e & 31) < 16) ? (nb & 15) : (nb >> 4);
+        }
         uint8_t s = sm[e];
         uint8_t ev = lut[c];
         wo[e] = (uint16_t)(((s & 0x80) << 8) | ((uint16_t)ev << 7) | (s & 0x7F));
@@ -215,4 +221,5 @@ extern "C" int xnt_decode_blocks(const void *payload, const void *offsets,
     }
     return 0;
 }
+
 
