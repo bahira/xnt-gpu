@@ -1,0 +1,78 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 500" width="960" height="500" style="background:#0d1117;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif">
+  <defs>
+    <linearGradient id="accent" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#76b900"/>
+      <stop offset="50%" stop-color="#3ddbd9"/>
+      <stop offset="100%" stop-color="#58a6ff"/>
+    </linearGradient>
+    <linearGradient id="barGpu" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#538b01"/>
+      <stop offset="100%" stop-color="#76b900"/>
+    </linearGradient>
+    <linearGradient id="barCyan" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#1f6feb"/>
+      <stop offset="100%" stop-color="#3ddbd9"/>
+    </linearGradient>
+  </defs>
+
+  <rect width="960" height="500" rx="14" fill="#0d1117" stroke="#30363d" stroke-width="1.5"/>
+  <rect x="0" y="0" width="960" height="4" rx="2" fill="url(#accent)"/>
+
+  <text x="36" y="42" fill="#f0f6fc" font-size="22" font-weight="700">bahira/xnt-gpu — CUDA `.xnt` Block Decoder (`sm_75`)</text>
+  <text x="36" y="66" fill="#8b949e" font-size="13">One CUDA block per 16,384-weight XENO block · Mode 1 verified bit-exact on Tesla T4</text>
+  <rect x="742" y="26" width="182" height="28" rx="6" fill="#161b22" stroke="#76b900" stroke-width="1"/>
+  <text x="833" y="44" fill="#76b900" font-size="12" font-weight="600" text-anchor="middle">T4 M1 VERIFIED (3.9×)</text>
+
+  <!-- KPI Row -->
+  <g transform="translate(36,92)">
+    <rect width="212" height="100" rx="10" fill="#161b22" stroke="#30363d"/>
+    <rect width="212" height="3" rx="1.5" fill="#76b900"/>
+    <text x="16" y="28" fill="#8b949e" font-size="11" font-weight="600">T4 MODE-1 SPEEDUP</text>
+    <text x="16" y="62" fill="#76b900" font-size="30" font-weight="700">3.9×</text>
+    <text x="16" y="84" fill="#8b949e" font-size="11">0.09 s GPU vs 0.36 s CPU</text>
+  </g>
+  <g transform="translate(262,92)">
+    <rect width="212" height="100" rx="10" fill="#161b22" stroke="#30363d"/>
+    <rect width="212" height="3" rx="1.5" fill="#3fb950"/>
+    <text x="16" y="28" fill="#8b949e" font-size="11" font-weight="600">M1 BIT-EXACT DECODE</text>
+    <text x="16" y="62" fill="#3fb950" font-size="28" font-weight="700">16,777,216</text>
+    <text x="16" y="84" fill="#8b949e" font-size="11">Values / 1,024 blocks (0 diffs)</text>
+  </g>
+  <g transform="translate(488,92)">
+    <rect width="212" height="100" rx="10" fill="#161b22" stroke="#30363d"/>
+    <rect width="212" height="3" rx="1.5" fill="#3ddbd9"/>
+    <text x="16" y="28" fill="#8b949e" font-size="11" font-weight="600">MODE 3 SHARED MEM</text>
+    <text x="16" y="62" fill="#3ddbd9" font-size="30" font-weight="700">~12 KB</text>
+    <text x="16" y="84" fill="#8b949e" font-size="11">Down from 28 KB/blk (~5 blk/SM target)</text>
+  </g>
+  <g transform="translate(714,92)">
+    <rect width="210" height="100" rx="10" fill="#161b22" stroke="#30363d"/>
+    <rect width="210" height="3" rx="1.5" fill="#58a6ff"/>
+    <text x="16" y="28" fill="#8b949e" font-size="11" font-weight="600">PACK MATH ASSERTED</text>
+    <text x="16" y="62" fill="#58a6ff" font-size="26" font-weight="700">16,384 / blk</text>
+    <text x="16" y="84" fill="#8b949e" font-size="11">Python index + g++ stub check</text>
+  </g>
+
+  <!-- Lower Panel -->
+  <rect x="36" y="214" width="888" height="232" rx="10" fill="#161b22" stroke="#30363d"/>
+  <text x="56" y="244" fill="#f0f6fc" font-size="15" font-weight="700">Architecture &amp; Verification Status (`kernels/xnt_decode.cu` &amp; `kernels/xeno_gemv_v5.cu`)</text>
+
+  <text x="56" y="282" fill="#c9d1d9" font-size="12" font-weight="600">T4 Mode 1 (`v7e`) Decode</text>
+  <rect x="240" y="269" width="430" height="18" rx="4" fill="#0d1117"/>
+  <rect x="240" y="269" width="430" height="18" rx="4" fill="url(#barGpu)"/>
+  <text x="684" y="282" fill="#f0f6fc" font-size="12" font-weight="600">0.09 s GPU vs 0.36 s CPU (bit-exact)</text>
+
+  <text x="56" y="322" fill="#c9d1d9" font-size="12" font-weight="600">Mode 3 Occupancy Patch</text>
+  <rect x="240" y="309" width="430" height="18" rx="4" fill="#0d1117"/>
+  <rect x="240" y="309" width="245" height="18" rx="4" fill="url(#barCyan)"/>
+  <text x="684" y="322" fill="#f0f6fc" font-size="12" font-weight="600">~12 KB shared mem (awaiting T4 5c run)</text>
+
+  <text x="56" y="362" fill="#c9d1d9" font-size="12" font-weight="600">Mode 0 (`v7`) &amp; Mode 2</text>
+  <rect x="240" y="349" width="430" height="18" rx="4" fill="#0d1117"/>
+  <rect x="240" y="349" width="320" height="18" rx="4" fill="#58a6ff"/>
+  <text x="684" y="362" fill="#f0f6fc" font-size="12" font-weight="600">Parallel 4-bit nibble unpack &amp; raw copy</text>
+
+  <text x="56" y="410" fill="#8b949e" font-size="11">Honest status: M1 single-tensor Mode 1 decode verified bit-exact on T4. Mode 3 timing, fused GEMV (`M2`), and PyTorch `XntLinear` (`M3`) await T4 validation.</text>
+  <text x="36" y="476" fill="#6e7681" font-size="11">github.com/bahira/xnt-gpu · Parent core: github.com/bahira/xeno · Dual License (AGPLv3 / Commercial)</text>
+  <text x="924" y="476" fill="#6e7681" font-size="11" text-anchor="end">CUDA sm_75 (Turing T4)</text>
+</svg>

@@ -20,6 +20,8 @@ permissions:
 jobs:
   verify:
     runs-on: ubuntu-latest
+    outputs:
+      text: ${{ steps.summary.outputs.text }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -37,11 +39,9 @@ jobs:
   notify-bridge:
     if: always() && github.event_name == 'workflow_dispatch'
     needs: verify
-    uses: bahira/xeno-2765/.github/workflows/bridge-callback.yml@main
+    uses: bahira/xeno/.github/workflows/bridge-callback.yml@main
     with:
-      job_id: ${{ github.event.inputs.job_id }}
-      status: ${{ needs.verify.result == 'success' && 'DONE' || 'ERROR' }}
-      log_text: ${{ needs.verify.outputs.text }}
-    secrets:
-      GEMINI_BRIDGE_URL: ${{ secrets.GEMINI_BRIDGE_URL }}
-      GEMINI_BRIDGE_SECRET: ${{ secrets.GEMINI_BRIDGE_SECRET }}
+      job_id: ${{ github.event.inputs.job_id || 'manual' }}
+      task_name: ${{ github.event.inputs.task || 'verify_syntax' }}
+      summary_text: "${{ needs.verify.result }}: ${{ needs.verify.outputs.text }}"
+    secrets: inherit

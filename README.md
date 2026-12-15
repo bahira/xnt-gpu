@@ -1,53 +1,77 @@
-# xeno-gpu
+<div align="center">
 
-Compressed-space GPU inference for XENO `.xnt` weights.
+# `xnt-gpu` (`xeno-gpu`)
 
-**Status: M1 verified on a T4.** The CUDA block decoder now runs on a Colab
-Tesla T4 (`sm_75`) and is bit-exact against the CPU codec: 16,777,216 values
-over 1024 blocks (mode 1, v7e), 0.09 s on the GPU vs 0.36 s on the CPU.
-Reproduce with `notebooks/T4_verify.ipynb` (the notebook now moves the buffers
-to the device and runs `compute-sanitizer` automatically if a step fails).
+**CUDA `.xnt` Block-Parallel Decoder & Compressed-Space GPU Inference Foundations (`sm_75`)**
 
-## Why
+[![CI](https://github.com/bahira/xnt-gpu/actions/workflows/xnt_gpu_ci.yml/badge.svg)](https://github.com/bahira/xnt-gpu/actions/workflows/xnt_gpu_ci.yml)
+[![T4 Verified](https://img.shields.io/badge/Tesla%20T4-M1%20Bit--Exact%20(3.9%C3%97)-76b900?logo=nvidia&logoColor=white)](#verified-status)
+[![Colab](https://img.shields.io/badge/Colab-T4__verify.ipynb-f9ab00?logo=googlecolab&logoColor=white)](notebooks/T4_verify.ipynb)
+[![License](https://img.shields.io/badge/License-AGPLv3%20%2F%20Commercial-blue.svg)](LICENSE-COMMERCIAL.md)
+[![Ko-fi](https://img.shields.io/badge/Support-Ko--fi-ff5e5b?logo=ko-fi&logoColor=white)](https://ko-fi.com/bahira)
 
-The CPU path (`XenoInfLinear`, AVX2) computes from compressed BF16 weights without
-materialising the dense matrix, but it is CPU-only. The goal here is the same idea
-on GPU: decode `.xnt` blocks in parallel on the GPU, then fuse the multiply into
-the decoded tile so a full weight matrix never exists in VRAM.
+**[XENO Core (`bahira/xeno`)](https://github.com/bahira/xeno)** · **[Interactive Hub](https://bahira.github.io/xeno/)** · **[Quickstart (T4)](#quickstart-t4-colab)** · **[Architecture](#how-it-works)** · **[Honest Limits](#honest-limits)** · **[Roadmap](PLAN.md)**
 
-## How it works
+<br/>
 
-- A `.xnt` BF16 tensor is a list of independent XENO blocks (16 384 values each),
-  with a `uint64` offset per block.
-- One CUDA block handles one XENO block:
-  - mode 1 (`v7e`): 4 range-coded streams -> 4 threads decode them serially,
-    then the block unpacks in parallel,
-  - mode 0 (`v7`): fixed 4-bit codes, direct unpack,
-  - mode 2 (`raw`): straight copy.
-- Parallelism is across blocks (thousands), not inside the range coder.
+<img src="docs/dashboard.svg" alt="bahira/xnt-gpu Verified Tesla T4 Telemetry Dashboard" width="900"/>
 
-## Quick start (T4 Colab)
+</div>
 
-Open `notebooks/T4_verify.ipynb`, set the runtime to GPU (T4), Run all. It clones
-`xeno-2765`, downloads one real `.xnt` shard, builds the kernel for `sm_75`, and
-compares every decoded value against the CPU codec.
+Compressed-space GPU decoding and inference scaffolding for XENO `.xnt` `BF16` checkpoints on NVIDIA CUDA (`sm_75+`).
 
-## Build
+---
+
+## Verified Status
+
+- **M1 verified bit-exact on Tesla T4 (`sm_75`):** `kernels/xnt_decode.cu` decodes **16,777,216 `BF16` values** over **1,024 mode-1 (`v7e`) blocks** bit-identically against the CPU reference codec in **`0.09 s` on GPU vs `0.36 s` on CPU (`3.9×`)**.
+- **Mode 3 shared-memory occupancy patch (`62f19d6`, `e9e571c`):** Packed the 4 range-decoder streams into `8 KB` shared with `nib` (`~28 KB → ~12 KB/block`, raising theoretical T4 occupancy from `2` to `~5` blocks/SM). Packing index math passed across all `16,384/16,384` positions in Python and compiled with `g++` stubs; **`notebooks/T4_verify.ipynb` cell `5c` adds the mode-3 timing benchmark awaiting a live T4 run**.
+
+---
+
+## Why & How It Works
+
+The CPU path (`XenoInfLinear`, `AVX2`) operates on compressed `BF16` weights without materializing a dense weight matrix, but runs on CPU only. `xnt-gpu` brings block-parallel `.xnt` decoding directly to CUDA:
+
+- A `.xnt` `BF16` tensor stores independent **16,384-weight XENO blocks** indexed by a `uint64` byte-offset table.
+- **One CUDA block handles one XENO block:**
+  - **Mode 0 (`v7`):** fixed 4-bit exponent codes, parallel warp unpack.
+  - **Mode 1 (`v7e`):** 4 independent range-coded streams decoded per block and unpacked in parallel.
+  - **Mode 2 (`raw`):** straight copy for incompressible blocks.
+  - **Mode 3:** packed shared-memory 4-stream unpack targeting higher SM occupancy on T4.
+- Parallelism scales across blocks (hundreds to millions of blocks per model checkpoint), rather than splitting a single serial range stream.
+
+---
+
+## Quickstart (T4 Colab) & Local Build
+
+Open [`notebooks/T4_verify.ipynb`](notebooks/T4_verify.ipynb) in Google Colab with a **Tesla T4** runtime and run all cells. It clones [`bahira/xeno`](https://github.com/bahira/xeno), downloads a real `.xnt` shard, compiles `kernels/xnt_decode.cu` for `sm_75`, verifies every decoded value against the CPU codec (running `compute-sanitizer` automatically on failure), and inventories tensor modes in cell `5c`.
 
 ```bash
 nvcc -O3 -arch=sm_75 --shared -Xcompiler -fPIC kernels/xnt_decode.cu -o libxnt_decode.so
-XENO_REPO=../xeno-2765 python tests/verify_decode.py ./model-00033-of-00033.safetensors.xnt
+XENO_REPO=../XENO-2765 python tests/verify_decode.py ./model-00033-of-00033.safetensors.xnt
 ```
 
-## Honest limits
+| File | Role |
+| :--- | :--- |
+| [`kernels/xnt_decode.cu`](kernels/xnt_decode.cu) | Block-parallel `.xnt` decoder (modes `0`, `1`, `2`, `3`) targeting `sm_75` |
+| [`kernels/xeno_gemv_v5.cu`](kernels/xeno_gemv_v5.cu) | Prototype compressed GEMV kernel (work in progress toward M2) |
+| [`tests/verify_decode.py`](tests/verify_decode.py) & [`tests/reference_decode.py`](tests/reference_decode.py) | Value-by-value CPU vs CUDA verification harness (`np.array(..., copy=True)` aligned buffers) |
+| [`xeno_linear.py`](xeno_linear.py) | Early PyTorch `XntLinear` module scaffolding toward M3 |
+| [`notebooks/T4_verify.ipynb`](notebooks/T4_verify.ipynb) | Reproducible Colab T4 notebook + `compute-sanitizer` probe + cell `5c` mode survey |
 
-- Not executed on a GPU yet: the T4 notebook is the first test.
-- Only single-tensor decode; no fused GEMV, no PyTorch module yet.
-- Decoding still happens block by block; the gain is that the dense tensor is
-  never materialised and the decode runs on the GPU.
-- The range decoder is serial per stream, so throughput depends on having many
-  blocks in flight (it does: a 35B model has millions).
+---
 
-## Roadmap
+## Honest Limits
 
-See [PLAN.md](PLAN.md).
+- **Scope proven so far:** Only single-tensor Mode 1 (`v7e`) decode has been timed and verified bit-exact on a real Tesla T4 (`0.09 s` GPU vs `0.36 s` CPU over `1,024` blocks).
+- **Pending T4 benchmarks:** The Mode 3 shared-memory occupancy patch (`~28 KB → ~12 KB/block`) has been index-validated in Python (`16,384/16,384`) and syntax-checked, not yet timed on a Mode-3 tensor on T4 (`5c`).
+- **No fused PyTorch GEMV verified yet:** Fused tile GEMV (`M2`, `kernels/xeno_gemv_v5.cu`), `XntLinear` (`M3`), and layer offload (`M4`) are not yet accepted on T4.
+- **Range-coder concurrency:** Because each range stream decodes serially, throughput requires high block counts in flight (tens of thousands+ across multi-shard checkpoints).
+
+---
+
+## Roadmap & License
+
+- **Milestones & Acceptance Criteria:** See [`PLAN.md`](PLAN.md).
+- **License:** Dual-licensed under AGPLv3 or Commercial License — see [`LICENSE-COMMERCIAL.md`](LICENSE-COMMERCIAL.md) and **[Ko-fi (`ko-fi.com/bahira`)](https://ko-fi.com/bahira)**.
