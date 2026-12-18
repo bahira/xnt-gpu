@@ -65,7 +65,7 @@ XENO_REPO=../XENO-2765 python tests/verify_decode.py ./model-00033-of-00033.safe
 ## Honest Limits
 
 - **Scope proven so far:** Only single-tensor Mode 1 (`v7e`) decode has been timed and verified bit-exact on a real Tesla T4 (`0.09 s` GPU vs `0.36 s` CPU over `1,024` blocks).
-- **Pending T4 benchmarks:** The Mode 3 shared-memory occupancy patch (`~28 KB → ~12 KB/block`) has been index-validated in Python (`16,384/16,384`) and syntax-checked, not yet timed on a Mode-3 tensor on T4 (`5c`).
+- **Mode 3 measured on T4 (2026-12-18):** bit-exact in both modes (0/16,777,216 mismatched values) and **5.62x faster than mode 1** (3.858 vs 0.687 GB/s, 1024 blocks) - the occupancy patch delivers more than the ~2.5x it predicted. Fixed in 01bfd4b: the unpack assigned the right stream symbols to the wrong weights (the v7 nibble layout is interleaved by 16).
 - **No fused PyTorch GEMV verified yet:** Fused tile GEMV (`M2`, `kernels/xeno_gemv_v5.cu`), `XntLinear` (`M3`), and layer offload (`M4`) are not yet accepted on T4.
 - **Range-coder concurrency:** Because each range stream decodes serially, throughput requires high block counts in flight (tens of thousands+ across multi-shard checkpoints).
 
