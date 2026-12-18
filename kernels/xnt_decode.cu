@@ -180,9 +180,16 @@ extern "C" __global__ void xnt_decode_blocks_kernel(
     __syncthreads();
     for (int e = tid; e < XNT_BLK; e += blockDim.x) {
         uint8_t c;
-        if (mode == 3) {                       // nibble p is in stream p%4, index p/4
-            uint32_t p = (uint32_t)e, i = p >> 2;
-            c = (uint8_t)((ub.nibk[p & 3][i >> 1] >> (4 * (i & 1))) & 0xF);
+        if (mode == 3) {                       // stream symbol s = 4*i + k holds nibble s of the v7 layout
+            // The v7 nibble layout is interleaved by 16: weight e lives at byte
+            // (e>>5)*16 + (e&15), nibble (e>>4)&1 -> sequential index seq below.
+            // Stream k's symbol i is sequential index 4*i+k (what the encoder feeds),
+            // so the old "stream p%4, index p/4" mapping read the right symbols but
+            // assigned them to the wrong weights (verified: 80% wrong values on GPU,
+            // 0 after this fix in the CPU mirror of this kernel).
+            uint32_t seq = ((e >> 5) << 5) + 2 * (e & 15) + ((e >> 4) & 1);
+            uint32_t i = seq >> 2;
+            c = (uint8_t)((ub.nibk[seq & 3][i >> 1] >> (4 * (i & 1))) & 0xF);
         } else {
             uint8_t nb = ub.nib[(e >> 5) * 16 + (e & 15)];
             c = ((e & 31) < 16) ? (nb & 15) : (nb >> 4);
